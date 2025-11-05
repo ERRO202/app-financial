@@ -1,169 +1,247 @@
-import React, { useState, useMemo } from "react";
-import * as eva from "@eva-design/eva";
+import React, { useState, useEffect } from "react";
+import { View, ScrollView, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   ApplicationProvider,
   Layout,
   Text,
   Input,
-  Divider,
-  List,
-  ListItem,
   Button,
+  Card,
+  Divider,
 } from "@ui-kitten/components";
+import * as eva from "@eva-design/eva";
+import { Picker } from "@react-native-picker/picker";
+import DateTimePicker from "@react-native-community/datetimepicker";
 
-interface Product {
-  name: string;
-  price: string;
-  stock: string;
-}
+export default function App() {
+  const meses = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+  ];
 
-export default function Index() {
-  const [value, setValue] = useState("");
-  const [description, setDescription] = useState("");
-  const [parcela, setParcela] = useState("");
-  const [jsonArray, setJsonArray] = useState<Product[]>([
-    { name: "Produto A", price: "R$ 10,00", stock: "20" },
-    { name: "Produto B", price: "R$ 15,00", stock: "12" },
-    { name: "Produto C", price: "R$ 22,00", stock: "8" },
-  ]);
+  const categorias = [
+    "Alimentação", "Transporte", "Moradia", "Lazer", "Educação", "Saúde", "Outros"
+  ];
 
-  // 🔹 Função que formata o valor em R$
-  const formatCurrency = (text: string) => {
-    const numericValue = text.replace(/\D/g, ""); // remove não numéricos
-    const numberValue = parseFloat(numericValue) / 100;
-    if (isNaN(numberValue)) return "";
-    return numberValue.toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
+  const tipos = ["Pix", "Cartão", "Boleto", "Dinheiro"];
+
+  const [mesSelecionado, setMesSelecionado] = useState(meses[new Date().getMonth()]);
+  const [anoSelecionado, setAnoSelecionado] = useState(new Date().getFullYear());
+  const [mostrarCalendario, setMostrarCalendario] = useState(false);
+  const [dataSelecionada, setDataSelecionada] = useState(new Date());
+
+  const [gastos, setGastos] = useState<Record<string, any[]>>({});
+  const [descricao, setDescricao] = useState("");
+  const [valor, setValor] = useState("");
+  const [categoria, setCategoria] = useState(categorias[0]);
+  const [tipo, setTipo] = useState(tipos[0]);
+  const [salario, setSalario] = useState("");
+  const [rendaExtra, setRendaExtra] = useState("");
+
+  // Carregar dados
+  useEffect(() => {
+    (async () => {
+      const dados = await AsyncStorage.getItem("dadosFinanceiros");
+      if (dados) setGastos(JSON.parse(dados));
+      const config = await AsyncStorage.getItem("configFinanceira");
+      if (config) {
+        const { salario, rendaExtra } = JSON.parse(config);
+        setSalario(salario || "");
+        setRendaExtra(rendaExtra || "");
+      }
+    })();
+  }, []);
+
+  // Salvar gastos
+  const salvarDados = async (novosGastos: any) => {
+    setGastos(novosGastos);
+    await AsyncStorage.setItem("dadosFinanceiros", JSON.stringify(novosGastos));
+  };
+
+  const salvarConfig = async () => {
+    await AsyncStorage.setItem(
+      "configFinanceira",
+      JSON.stringify({ salario, rendaExtra })
+    );
+  };
+
+  const adicionarGasto = async () => {
+    if (!descricao || !valor) return;
+
+    const chaveMes = `${mesSelecionado}-${anoSelecionado}`;
+    const novosGastos = { ...gastos };
+    if (!novosGastos[chaveMes]) novosGastos[chaveMes] = [];
+    novosGastos[chaveMes].push({
+      descricao,
+      valor: parseFloat(valor),
+      categoria,
+      tipo,
     });
+
+    setDescricao("");
+    setValor("");
+    await salvarDados(novosGastos);
   };
 
-  const handleValueChange = (text: string) => {
-    const formatted = formatCurrency(text);
-    setValue(formatted);
+  const calcularTotais = () => {
+    const chaveMes = `${mesSelecionado}-${anoSelecionado}`;
+    const lista = gastos[chaveMes] || [];
+    const totalGastos = lista.reduce((acc, g) => acc + g.valor, 0);
+    const totalRenda =
+      parseFloat(salario || "0") + parseFloat(rendaExtra || "0");
+    return { totalGastos, totalRenda, saldo: totalRenda - totalGastos };
   };
 
-  // 🔹 Adiciona novo item à lista
-  const handleAddItem = () => {
-    if (!description || !value || !parcela) return;
-    const newItem: Product = { name: description, price: value, stock: parcela };
-    setJsonArray((prev) => [...prev, newItem]);
-    setDescription("");
-    setValue("");
-    setParcela("");
-  };
-
-  // 🔹 Calcula total de forma eficiente com useMemo
-  const totalValue = useMemo(() => {
-    const total = jsonArray.reduce((sum, item) => {
-      // Remove "R$" e converte para número
-      const numeric = parseFloat(
-        item.price.replace(/[R$\s.]/g, "").replace(",", ".")
-      );
-      return sum + (isNaN(numeric) ? 0 : numeric);
-    }, 0);
-
-    return total.toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-    });
-  }, [jsonArray]);
-
-  // 🔹 Renderiza item da lista
-  const renderItem = ({ item }: { item: Product }) => (
-    <ListItem
-      title={() => (
-        <Layout
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-          }}
-        >
-          <Text>{item.name}</Text>
-          <Text>{item.price}</Text>
-          <Text>{item.stock}</Text>
-        </Layout>
-      )}
-    />
-  );
+  const { totalGastos, totalRenda, saldo } = calcularTotais();
 
   return (
     <ApplicationProvider {...eva} theme={eva.light}>
       <Layout style={{ flex: 1, padding: 16 }}>
-        <Text category="h6" style={{ marginBottom: 12 }}>
-          Adicionar produto
-        </Text>
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+          <Text category="h5" style={{ marginBottom: 8 }}>
+            💰 Controle Financeiro
+          </Text>
 
-        {/* Inputs e botão lado a lado */}
-        <Layout
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-end",
-            justifyContent: "space-between",
-            marginBottom: 16,
-          }}
-        >
-          <Input
-            style={{ flex: 1, marginRight: 6 }}
-            value={description}
-            label="Descrição"
-            placeholder="Ex: Camisa"
-            onChangeText={setDescription}
-          />
-          <Input
-            style={{ flex: 0.8, marginRight: 6 }}
-            value={value}
-            label="Valor"
-            placeholder="R$ 0,00"
-            keyboardType="numeric"
-            onChangeText={handleValueChange}
-          />
-          <Input
-            style={{ flex: 0.6, marginRight: 6 }}
-            value={parcela}
-            label="Parcelas"
-            placeholder="Qtd"
-            keyboardType="numeric"
-            onChangeText={setParcela}
-          />
-          <Button onPress={handleAddItem}>Adicionar</Button>
-        </Layout>
+          {/* Seletor de Mês e Ano */}
+          <Card style={{ marginBottom: 16 }}>
+            <Text category="label">Selecione o Mês e o Ano</Text>
 
-        {/* Cabeçalho da tabela */}
-        <Layout
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            marginBottom: 8,
-          }}
-        >
-          <Text category="s1">Descrição</Text>
-          <Text category="s1">Valor</Text>
-          <Text category="s1">Parcelas</Text>
-        </Layout>
+            {Platform.OS === "ios" || Platform.OS === "android" ? (
+              <>
+                <Button
+                  style={{ marginTop: 8 }}
+                  onPress={() => setMostrarCalendario(true)}
+                >
+                  {mesSelecionado} / {anoSelecionado}
+                </Button>
 
-        <Divider />
+                {mostrarCalendario && (
+                  <DateTimePicker
+                    value={dataSelecionada}
+                    mode="date"
+                    display="calendar"
+                    onChange={(event, selectedDate) => {
+                      setMostrarCalendario(false);
+                      if (selectedDate) {
+                        setDataSelecionada(selectedDate);
+                        setMesSelecionado(meses[selectedDate.getMonth()]);
+                        setAnoSelecionado(selectedDate.getFullYear());
+                      }
+                    }}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <Picker
+                  selectedValue={mesSelecionado}
+                  onValueChange={(value) => setMesSelecionado(value)}
+                >
+                  {meses.map((mes) => (
+                    <Picker.Item label={mes} value={mes} key={mes} />
+                  ))}
+                </Picker>
 
-        {/* Lista de produtos */}
-        <List<Product>
-          data={jsonArray}
-          renderItem={renderItem}
-          style={{ backgroundColor: "transparent" }}
-        />
+                <Input
+                  label="Ano"
+                  keyboardType="numeric"
+                  value={anoSelecionado.toString()}
+                  onChangeText={(text) =>
+                    setAnoSelecionado(parseInt(text) || new Date().getFullYear())
+                  }
+                />
+              </>
+            )}
+          </Card>
 
-        <Divider style={{ marginVertical: 8 }} />
+          {/* Configurações */}
+          <Card style={{ marginBottom: 16 }}>
+            <Text category="h6">Configurações</Text>
+            <Input
+              label="Salário"
+              placeholder="0.00"
+              value={salario}
+              keyboardType="numeric"
+              onChangeText={setSalario}
+              style={{ marginBottom: 8 }}
+            />
+            <Input
+              label="Renda Extra"
+              placeholder="0.00"
+              value={rendaExtra}
+              keyboardType="numeric"
+              onChangeText={setRendaExtra}
+              style={{ marginBottom: 8 }}
+            />
+            <Button onPress={salvarConfig}>Salvar Configurações</Button>
+          </Card>
 
-        {/* Total */}
-        <Layout
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            paddingVertical: 8,
-          }}
-        >
-          <Text category="s1">Total</Text>
-          <Text category="s1">{totalValue}</Text>
-        </Layout>
+          {/* Adicionar gasto */}
+          <Card style={{ marginBottom: 16 }}>
+            <Text category="h6">Adicionar Gasto</Text>
+            <Input
+              label="Descrição"
+              placeholder="Ex: Supermercado"
+              value={descricao}
+              onChangeText={setDescricao}
+              style={{ marginBottom: 8 }}
+            />
+            <Input
+              label="Valor"
+              placeholder="0.00"
+              keyboardType="numeric"
+              value={valor}
+              onChangeText={setValor}
+              style={{ marginBottom: 8 }}
+            />
+
+            <Text category="label">Categoria</Text>
+            <Picker
+              selectedValue={categoria}
+              onValueChange={(value) => setCategoria(value)}
+            >
+              {categorias.map((cat) => (
+                <Picker.Item label={cat} value={cat} key={cat} />
+              ))}
+            </Picker>
+
+            <Text category="label" style={{ marginTop: 8 }}>
+              Tipo
+            </Text>
+            <Picker
+              selectedValue={tipo}
+              onValueChange={(value) => setTipo(value)}
+            >
+              {tipos.map((t) => (
+                <Picker.Item label={t} value={t} key={t} />
+              ))}
+            </Picker>
+
+            <Button style={{ marginTop: 12 }} onPress={adicionarGasto}>
+              Adicionar
+            </Button>
+          </Card>
+
+          {/* Lista de gastos */}
+          <Card>
+            <Text category="h6">
+              Gastos de {mesSelecionado} / {anoSelecionado}
+            </Text>
+            <Divider style={{ marginVertical: 8 }} />
+            {(gastos[`${mesSelecionado}-${anoSelecionado}`] || []).map((gasto, i) => (
+              <View key={i} style={{ marginBottom: 8 }}>
+                <Text>
+                  {gasto.descricao} — R$ {gasto.valor.toFixed(2)} ({gasto.categoria}, {gasto.tipo})
+                </Text>
+              </View>
+            ))}
+            <Divider style={{ marginVertical: 8 }} />
+            <Text category="s1">💸 Total de Gastos: R$ {totalGastos.toFixed(2)}</Text>
+            <Text category="s1">💰 Total de Renda: R$ {totalRenda.toFixed(2)}</Text>
+            <Text category="s1">📊 Saldo Final: R$ {saldo.toFixed(2)}</Text>
+          </Card>
+        </ScrollView>
       </Layout>
     </ApplicationProvider>
   );
